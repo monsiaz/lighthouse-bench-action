@@ -1,0 +1,19 @@
+name: Test action
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lint action.yml
+        run: |
+          python3 -c "import yaml; yaml.safe_load(open('action.yml'))" && echo "action.yml is valid YAML"
+
+      - name: Lint run_audits.py
+        run: python3 -m py_compile src/run_audits.py && echo "run_audits.py syntax OK"

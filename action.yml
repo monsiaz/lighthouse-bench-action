@@ -1,0 +1,73 @@
+name: "Lighthouse Bench"
+description: "Run batch Lighthouse audits across multiple URLs and output a structured performance report (JSON + optional Google Sheets push)"
+author: "Simon Azoulay <s.azoulay@azcode.tech>"
+
+branding:
+  icon: "zap"
+  color: "yellow"
+
+inputs:
+  urls:
+    description: "Comma-separated list of URLs to audit (e.g. 'https://example.com,https://example.com/blog')"
+    required: true
+  categories:
+    description: "Comma-separated Lighthouse categories to run (performance,accessibility,best-practices,seo)"
+    required: false
+    default: "performance,seo,best-practices,accessibility"
+  output_path:
+    description: "Path to save the JSON report (default: lighthouse-report.json)"
+    required: false
+    default: "lighthouse-report.json"
+  sheets_id:
+    description: "Google Sheets ID to push results to (optional)"
+    required: false
+    default: ""
+  google_credentials:
+    description: "Google service account JSON (base64-encoded) for Sheets push (optional)"
+    required: false
+    default: ""
+  fail_on_score:
+    description: "Fail the action if any URL's performance score is below this value (0–100). Set to 0 to disable."
+    required: false
+    default: "0"
+
+outputs:
+  report_path:
+    description: "Path to the generated JSON report"
+    value: ${{ steps.run.outputs.report_path }}
+  avg_performance:
+    description: "Average performance score across all URLs (0–100)"
+    value: ${{ steps.run.outputs.avg_performance }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: "20"
+
+    - name: Install Lighthouse & Chrome
+      shell: bash
+      run: |
+        npm install -g lighthouse@12 chrome-launcher
+        if [ "$RUNNER_OS" = "Linux" ]; then
+          # Install Chrome on Linux runners
+          wget -q -O - https://dl.google.com/linux/linux_signing_key.pub | sudo apt-key add -
+          sudo sh -c 'echo "deb [arch=amd64] http://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list'
+          sudo apt-get update -qq && sudo apt-get install -y google-chrome-stable
+        fi
+
+    - name: Run Lighthouse audits
+      id: run
+      shell: bash
+      run: |
+        python3 "${{ github.action_path }}/src/run_audits.py" \
+          --urls "${{ inputs.urls }}" \
+          --categories "${{ inputs.categories }}" \
+          --output "${{ inputs.output_path }}" \
+          --fail-on-score "${{ inputs.fail_on_score }}" \
+          --sheets-id "${{ inputs.sheets_id }}" \
+          --google-credentials "${{ inputs.google_credentials }}"
+      env:
+        LIGHTHOUSE_REPORT_PATH: ${{ inputs.output_path }}

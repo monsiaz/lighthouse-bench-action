@@ -1,119 +1,68 @@
 # lighthouse-bench-action
 
-[![GitHub Marketplace](https://img.shields.io/badge/Marketplace-Lighthouse%20Bench-blue?logo=github)](https://github.com/marketplace/actions/lighthouse-bench)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+Composite GitHub Action that runs Lighthouse on a list of URLs, writes the category scores to one JSON file and can fail the job below a performance score.
 
-Run **batch Lighthouse audits** across multiple URLs directly in your CI pipeline — outputs a structured JSON report and optionally pushes results to **Google Sheets** for historical tracking.
+Page: https://lighthouse-bench.azcode.tech
 
-Built for SEO and web performance teams who need automated, reproducible performance monitoring.
+## Input and output
 
-## Usage
+Inputs:
 
-```yaml
-- name: Lighthouse audit
-  uses: monsiaz/lighthouse-bench-action@v1
-  with:
-    urls: "https://example.com,https://example.com/blog,https://example.com/about"
-    categories: "performance,seo,best-practices,accessibility"
-    output_path: "reports/lighthouse.json"
-```
+- `urls` (required): comma-separated URLs
+- `categories`: Lighthouse categories, default `performance,seo,best-practices,accessibility`
+- `output_path`: report path, default `lighthouse-report.json`
+- `fail_on_score`: fail when a URL scores below this performance value, default `0` (off)
+- `sheets_id`, `google_credentials`: Google Sheet ID and base64 service account JSON, both optional
 
-### With Google Sheets push
+Outputs: `report_path` and `avg_performance` (mean performance score, 0 to 100).
 
-```yaml
-- name: Lighthouse audit + Sheets
-  uses: monsiaz/lighthouse-bench-action@v1
-  with:
-    urls: "https://example.com,https://example.com/blog"
-    sheets_id: ${{ secrets.SHEETS_ID }}
-    google_credentials: ${{ secrets.GOOGLE_CREDENTIALS_B64 }}
-```
+## Stack and requirements
 
-### Fail CI if performance drops below threshold
+- Node.js 20 and `lighthouse@12`, installed by the action; Google Chrome, installed by the action on Linux runners
+- Python 3 from the runner, standard library only for the audit (`src/run_audits.py`)
+- Sheets push: `gspread` and `google-auth` (`requirements.txt`), a Google service account with access to the sheet, passed through a repository secret
+
+## Run
 
 ```yaml
-- name: Lighthouse audit with quality gate
-  uses: monsiaz/lighthouse-bench-action@v1
-  with:
-    urls: "https://example.com"
-    fail_on_score: 80   # Fails if any URL scores below 80
-```
-
-## Inputs
-
-| Input | Description | Required | Default |
-|---|---|---|---|
-| `urls` | Comma-separated URLs to audit | Yes | — |
-| `categories` | Lighthouse categories | No | `performance,seo,best-practices,accessibility` |
-| `output_path` | JSON report path | No | `lighthouse-report.json` |
-| `sheets_id` | Google Sheets ID to push results to | No | — |
-| `google_credentials` | Service account JSON (base64) | No | — |
-| `fail_on_score` | Fail if performance below this score (0 = disabled) | No | `0` |
-
-## Outputs
-
-| Output | Description |
-|---|---|
-| `report_path` | Path to the generated JSON report |
-| `avg_performance` | Average performance score across all URLs (0–100) |
-
-## Full workflow example
-
-```yaml
-name: Weekly Lighthouse audit
-
-on:
-  schedule:
-    - cron: "0 8 * * 1"  # every Monday at 8am
-  workflow_dispatch:
-
 jobs:
   audit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Run audits
-        id: audit
-        uses: monsiaz/lighthouse-bench-action@v1
+      - id: audit
+        uses: monsiaz/lighthouse-bench-action@v1.0.0
         with:
-          urls: >-
-            https://example.com,
-            https://example.com/blog,
-            https://example.com/contact
+          urls: "https://example.com,https://example.com/blog"
           fail_on_score: 75
-          sheets_id: ${{ secrets.SHEETS_ID }}
-          google_credentials: ${{ secrets.GOOGLE_CREDENTIALS_B64 }}
-
-      - name: Upload report
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: lighthouse-report
           path: ${{ steps.audit.outputs.report_path }}
-
-      - name: Print avg score
-        run: echo "Avg performance ${{ steps.audit.outputs.avg_performance }}/100"
 ```
 
-## Google Sheets setup
+To append the scores to a sheet, install the two libraries in an earlier step (`pip install gspread google-auth`), then pass `sheets_id` and `google_credentials: ${{ secrets.GOOGLE_CREDENTIALS_B64 }}`. Encode the key with `base64 -i service_account.json | tr -d '\n'`.
 
-1. Create a Google Cloud service account with Sheets API access
-2. Download the JSON key and base64-encode it:
-   ```bash
-   base64 -i service_account.json | tr -d '\n'
-   ```
-3. Add the result as a GitHub secret `GOOGLE_CREDENTIALS_B64`
-4. Share your Google Sheet with the service account email
+## Result
 
-## Why automate Lighthouse?
+The report has this shape, one entry per URL, scores from 0 to 100:
 
-Manual Lighthouse runs are one-off snapshots. Automating them in CI lets you:
+```json
+{
+  "results": [
+    { "url": "https://example.com", "scores": { "performance": 0, "seo": 0, "best-practices": 0, "accessibility": 0 } }
+  ]
+}
+```
 
-- Catch regressions before they reach production
-- Track performance trends over time in Sheets / Looker Studio
-- Enforce performance budgets as part of your deployment gate
-- Audit entire page typologies (home, blog, category, product) in one run
+A URL that Lighthouse could not audit gets empty `scores` and an `error` field. The Sheets push appends one row per URL: `url`, `performance`, `seo`, `best-practices`, `accessibility`, `run_at`.
 
-## License
+## Limits
 
-MIT — [Simon Azoulay](https://github.com/monsiaz)
+- The only tag is `v1.0.0`. There is no moving `v1` tag.
+- The action does not install `gspread`. Without it, the Sheets push prints a notice and skips.
+- `fail_on_score` reads the performance score only, and a URL whose audit failed does not trip it.
+- One Lighthouse run per URL, so scores vary from run to run.
+
+## Licence
+
+MIT, see `LICENSE`.
